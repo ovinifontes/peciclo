@@ -1,5 +1,5 @@
 import { logger, task } from "@trigger.dev/sdk";
-import { coletarPa } from "../coletores/pa.js";
+import { coletarPa, mesDoArquivo } from "../coletores/pa.js";
 import { abrirColeta, fecharColeta, hashesProcessados } from "../dados/coletas.js";
 import { arquivarBruto } from "../dados/arquivos.js";
 import { gravarRegistros } from "../dados/registros.js";
@@ -25,12 +25,15 @@ export const coletorPa = task({
 
     let total = 0;
     for (const novo of novos) {
-      const datas = novo.registros.map((r) => r.dataEmissao).sort();
-      const janela = { inicio: datas[0] ?? `${payload.ano}-01-01`, fim: datas.at(-1) ?? `${payload.ano}-12-31` };
+      const janela = mesDoArquivo(novo.registros) ?? { inicio: `${payload.ano}-01-01`, fim: `${payload.ano}-12-31` };
       const coletaId = await abrirColeta({ uf: "PA", tipo: "mensal", janela });
 
       try {
-        await arquivarBruto({ caminho: `pa/${novo.arquivo.nome}`, conteudo: novo.conteudo });
+        await arquivarBruto({
+          caminho: `pa/${novo.arquivo.nome}`,
+          conteudo: novo.conteudo,
+          contentType: /\.csv$/i.test(novo.arquivo.nome) ? "text/csv" : undefined,
+        });
         const gravados = await gravarRegistros(novo.registros, coletaId);
         await rollupJanela({ uf: "PA", janela, coletaId });
         await fecharColeta({

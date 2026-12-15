@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { anosParaVarrer, interpretarCategoria, parsearPa, urlDeConfirmacao } from "../../src/coletores/pa.js";
+import {
+  anosParaVarrer,
+  dividirLinhaCsv,
+  interpretarCategoria,
+  mesDoArquivo,
+  parsearPa,
+  urlDeConfirmacao,
+} from "../../src/coletores/pa.js";
+import type { RegistroGta } from "../../src/tipos.js";
 
 describe("interpretarCategoria", () => {
   it("separa espécie, sexo e faixa etária do rótulo da coluna", () => {
@@ -84,5 +92,44 @@ describe("anosParaVarrer", () => {
   it("volta a varrer só o ano corrente de abril em diante", () => {
     expect(anosParaVarrer(2027, 4)).toEqual([2027]);
     expect(anosParaVarrer(2027, 12)).toEqual([2027]);
+  });
+});
+
+describe("parsearPa com o CSV da ADEPARA (desde jun/2026)", () => {
+  // Recorte do GTAS_Junho_2026.csv real, sem os campos que identificam
+  // produtor; a 1ª linha ganhou um ";" entre aspas no nome da fazenda.
+  const FIXTURE = "tests/fixtures/pa-adepara-junho-2026-reduzido.csv";
+
+  it("soma o abate por sexo e converte a data DD/MM/AAAA", async () => {
+    const abate = (await parsearPa(FIXTURE)).filter((r) => r.finalidade === "ABATE");
+    const soma = (sexo: string) =>
+      abate.filter((r) => r.sexo === sexo).reduce((t, r) => t + r.quantidade, 0);
+    expect(soma("FEMEA")).toBe(56);
+    expect(soma("MACHO")).toBe(204);
+    expect(new Set(abate.map((r) => r.dataEmissao))).toEqual(new Set(["2026-06-10", "2026-07-01"]));
+  });
+
+  it("aspas com ';' dentro não deslocam as colunas", async () => {
+    const primeira = (await parsearPa(FIXTURE)).find((r) => r.documentoNumero === "PA744918O");
+    expect(primeira).toMatchObject({ uf: "PA", finalidade: "ABATE", sexo: "FEMEA", quantidade: 19 });
+  });
+});
+
+describe("dividirLinhaCsv", () => {
+  it("respeita aspas e aspas escapadas", () => {
+    expect(dividirLinhaCsv('a;"b; c";"d ""e""";')).toEqual(["a", "b; c", 'd "e"', ""]);
+  });
+});
+
+describe("mesDoArquivo", () => {
+  it("fica com o mês da maioria e ignora o transbordo do dia 1º seguinte", () => {
+    // Cada arquivo mensal traz as guias do dia 1º do mês seguinte; fazer
+    // rollup delas criaria um mês com ~4% do abate.
+    const r = (dataEmissao: string) => ({ dataEmissao }) as RegistroGta;
+    expect(mesDoArquivo([r("2026-06-10"), r("2026-06-30"), r("2026-07-01")])).toEqual({
+      inicio: "2026-06-01",
+      fim: "2026-06-30",
+    });
+    expect(mesDoArquivo([])).toBeNull();
   });
 });

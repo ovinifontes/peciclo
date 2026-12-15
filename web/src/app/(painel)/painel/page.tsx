@@ -165,9 +165,11 @@ export default async function Painel({
           Consolidado de composição fixa: um mês só entra quando {estados} têm dado, o mês já
           fechou no calendário e nenhum estado veio com número implausível para o próprio nível —
           por isso a competência acima costuma ficar um mês atrás do calendário. Ela não espera
-          volume nenhum: abate caindo no ano é leitura de ciclo, não dado incompleto. Este
-          percentual <strong>não é igual</strong> ao da planilha: lá todo mês publicado entra, aqui
-          só os que passam nesses testes. São recortes diferentes, os dois corretos.
+          volume nenhum: abate caindo no ano é leitura de ciclo, não dado incompleto. O Pará fica
+          fora deste número (a ADEPARA publica com semanas de atraso) e continua na tabela e no
+          gráfico por estado. Este percentual <strong>não é igual</strong> ao da planilha: lá entram
+          os quatro estados e todo mês publicado, aqui só os que passam nesses testes. São recortes
+          diferentes, os dois corretos.
         </p>
       </section>
 
@@ -213,7 +215,7 @@ export default async function Painel({
           {estados}, terminando na competência da leitura. Um mês só vira ponto quando os{" "}
           {PAINEL_CICLO.length} estados publicaram e o mês fechou inteiro — um
           estado ausente, uma fonte parada ou um mês ainda em coleta desenharia um degrau que
-          parece mercado e não é.
+          parece mercado e não é. O Pará fica fora.
         </p>
 
         {pontos.length ? (
@@ -289,7 +291,7 @@ export default async function Painel({
           descricao={
             <p>
               O dado cru por trás de tudo acima, estado por estado e sexo por sexo, incluindo o
-              mês em curso e os meses que o consolidado ainda não aceitou.
+              Pará, o mês em curso e os meses que o consolidado ainda não aceitou.
             </p>
           }
           tabela={<TabelaMensal serie={serie} />}

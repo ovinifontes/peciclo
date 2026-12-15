@@ -6,19 +6,15 @@
 import { UFS_VISIVEIS, type LinhaMensal, type UF } from "../tipos";
 
 /**
- * Estados que compõem o consolidado do ciclo — exatamente os VISÍVEIS.
+ * Estados que compõem o consolidado do ciclo: os visíveis MENOS o Pará.
  *
- * Eram duas listas até 23/09/2026 e já discordavam: o PA estava fora daqui
- * (a ADEPARA publica com meses de atraso e faria a leitura inteira esperar
- * por ele) mas continuava nas tabelas e gráficos. Uma lista só impede que
- * voltem a divergir.
+ * A ADEPARA publica o mês com semanas de atraso (o de nov/2026 saiu em 09/12),
+ * e um mês só entra no consolidado quando TODOS os estados dele publicaram:
+ * com o PA aqui, a leitura inteira esperaria por ele. Ele continua nas
+ * tabelas, nos gráficos por estado e na planilha. Foi assim até 23/09/2026,
+ * quando o PA saiu de tudo; voltou em 15/12/2026 do mesmo jeito.
  */
-/**
- * O painel do ciclo é exatamente o conjunto VISÍVEL. Eram duas listas até
- * 23/09/2026 e já discordavam: o PA estava fora daqui (atraso da ADEPARA) e
- * dentro das tabelas. Uma lista só impede que voltem a divergir.
- */
-export const PAINEL_CICLO: UF[] = [...UFS_VISIVEIS];
+export const PAINEL_CICLO: UF[] = UFS_VISIVEIS.filter((uf) => uf !== "PA");
 
 /** Fora desta faixa (em pontos percentuais no ano), o movimento é direcional. */
 const LIMITE_DIRECIONAL_PP = 1;

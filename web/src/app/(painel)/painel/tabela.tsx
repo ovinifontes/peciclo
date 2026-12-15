@@ -5,8 +5,7 @@ const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "o
 
 /**
  * Os estados VISÍVEIS, na mesma lista que os gráficos e o consolidado usam.
- * O PA saiu em 23/09/2026 enquanto a ADEPARA estiver sem publicar; o dado
- * continua no banco e volta assim que "PA" voltar a `UFS_VISIVEIS`.
+ * Inclui o PA, que fica fora só do consolidado do ciclo (`PAINEL_CICLO`).
  */
 const UFS = UFS_VISIVEIS;
 
@@ -100,8 +99,9 @@ export default function TabelaMensal({ serie }: { serie: LinhaMensal[] }) {
         {meses.length} meses coletados nos {UFS.length} estados: {UFS.join(", ")}. Cabeças abatidas
         com finalidade <strong>ABATE</strong> — abate sanitário e sacrifício ficam de fora, porque
         não são decisão do pecuarista. Um travessão (—) quer dizer que o estado ainda não publicou
-        aquele mês — cada órgão estadual tem o seu ritmo. O mês corrente aparece parcial, com os
-        dias já coletados.
+        aquele mês — cada órgão estadual tem o seu ritmo. O Pará costuma ficar algumas semanas
+        atrás dos outros, e é por isso que aparece aqui mas não entra no consolidado do ciclo. O
+        mês corrente aparece parcial, com os dias já coletados.
       </p>
     </>
   );

@@ -14,11 +14,11 @@ const dados: LinhaMensal[] = [
 describe("montarGradeDados", () => {
   it("mostra só os estados visíveis, com GO e SP vazios no fim", () => {
     const grade = montarGradeDados(dados, 2025, 2026);
-    // O PA está escondido desde 23/09/2026 (ver UFS_VISIVEIS em tipos.ts).
+    // O PA ficou escondido de 23/09 a 15/12/2026 (ver UFS_VISIVEIS em tipos.ts).
     expect(grade.cabecalhoEstados).toEqual([
-      "Mato Grosso", "Mato Grosso do Sul", "Rondonia", "Goias", "São Paulo",
+      "Mato Grosso", "Mato Grosso do Sul", "Rondonia", "Pará", "Goias", "São Paulo",
     ]);
-    expect(grade.cabecalhoColunas).toHaveLength(15);
+    expect(grade.cabecalhoColunas).toHaveLength(18);
     expect(grade.cabecalhoColunas.slice(0, 3)).toEqual(["Fêmea", "Macho", "% Fêmeas"]);
   });
 
@@ -30,7 +30,7 @@ describe("montarGradeDados", () => {
     expect(jan2025.valores[1]).toBe(288211); // MT macho
     expect(jan2025.valores[3]).toBe(185419); // MS fêmea
     expect(jan2025.valores[4]).toBeNull();   // MS macho ausente
-    expect(jan2025.valores[9]).toBeNull();   // Goiás fêmea, sempre vazio
+    expect(jan2025.valores[12]).toBeNull();  // Goiás fêmea, sempre vazio
   });
 
   it("gera todos os meses do intervalo, mesmo sem dados", () => {
@@ -40,14 +40,12 @@ describe("montarGradeDados", () => {
     expect(grade.linhas[23]!.ano).toBe(2026);
   });
 
-  it("estado escondido não ocupa coluna nenhuma", () => {
+  it("o Pará ocupa a 4ª posição, antes de Goiás", () => {
     const grade = montarGradeDados(dados, 2025, 2026);
-    expect(grade.cabecalhoEstados).not.toContain("Pará");
-    // Com MT, MS e RO visíveis, a 4ª posição já é Goiás — e Goiás é sempre
-    // vazio. Se o PA voltasse sem este teste ser revisto, ele apareceria aqui.
     const maio = grade.linhas.find((l) => l.ano === 2026 && l.mes === 5)!;
-    expect(maio.valores[9]).toBeNull();
-    expect(maio.valores[10]).toBeNull();
+    expect(maio.valores[9]).toBe(188406);
+    expect(maio.valores[10]).toBe(152453);
+    expect(maio.valores[12]).toBeNull(); // Goiás
   });
 
   it("calcula a % de fêmeas de cada estado ao lado do par", () => {
@@ -63,7 +61,7 @@ describe("montarGradeDados", () => {
     // incompleto como leitura do ciclo.
     expect(jan2025.valores[5]).toBeNull();
     // Goiás não tem nada.
-    expect(jan2025.valores[11]).toBeNull();
+    expect(jan2025.valores[14]).toBeNull();
   });
 });
 
@@ -88,12 +86,10 @@ describe("legendaPlanilha", () => {
     );
   });
 
-  it("não avisa sobre estado que a planilha nem mostra", () => {
-    // Dizer "Pará não atualizou" numa planilha sem coluna de Pará só gera
-    // pergunta para o cliente.
-    const legenda = legendaPlanilha("2026-08-24", ["MT", "PA"]);
-    expect(legenda).toContain("Mato Grosso não atualizou hoje");
-    expect(legenda).not.toContain("Pará");
+  it("avisa sobre o Pará, que tem coluna na planilha", () => {
+    expect(legendaPlanilha("2026-08-24", ["MT", "PA"])).toContain(
+      "Mato Grosso e Pará não atualizaram hoje",
+    );
   });
 
   it("UF desconhecida não quebra a legenda", () => {

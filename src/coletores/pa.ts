@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RegistroGta, Sexo } from "../tipos.js";
-import { lerLinhas, serialParaDataISO, textoCelula } from "../xlsx/leitor.js";
+import type { Janela, RegistroGta, Sexo } from "../tipos.js";
+import { lerLinhas, mapearCabecalho, serialParaDataISO, textoCelula } from "../xlsx/leitor.js";
 
 const PAGINA_ADEPARA = "https://www.adepara.pa.gov.br/node/313";
 const PASTA_RAIZ = "1Sb-90n2n_NtTAOC_z60OB1TQG7kZin_l";
@@ -75,6 +75,12 @@ const mesCorrenteBr = () =>
 
 const ehZip = (b: Buffer) => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b;
 
+/** CSV da ADEPARA: o cabeçalho abre com "id;finalidade;" (com ou sem BOM). */
+const ehCsv = (b: Buffer) => b.subarray(0, 64).toString("utf8").includes(";finalidade;");
+
+/** O que o Drive pode devolver de útil: o XLSX de até mai/2026 ou o CSV de depois. */
+const ehPlanilha = (b: Buffer) => ehZip(b) || ehCsv(b);
+
 /**
  * Extrai a URL de confirmação da página "Virus scan warning" que o Drive
  * devolve para arquivos grandes (>~100 MB) em vez do conteúdo. A página traz um
@@ -100,18 +106,18 @@ export async function baixarArquivoDrive(id: string): Promise<Buffer> {
   let buffer = Buffer.from(await resposta.arrayBuffer());
 
   // Arquivos grandes vêm como página de aviso de vírus: reenviar confirmando.
-  if (!ehZip(buffer)) {
+  if (!ehPlanilha(buffer)) {
     const url = urlDeConfirmacao(buffer.toString("utf8"));
     if (!url) {
-      throw new Error(`Drive devolveu conteúdo que não é XLSX (${buffer.length} bytes)`);
+      throw new Error(`Drive devolveu conteúdo que não é XLSX nem CSV (${buffer.length} bytes)`);
     }
     resposta = await baixar(url);
     if (!resposta.ok) throw new Error(`Download confirmado falhou: HTTP ${resposta.status}`);
     buffer = Buffer.from(await resposta.arrayBuffer());
   }
 
-  if (!ehZip(buffer)) {
-    throw new Error(`Drive devolveu conteúdo que não é XLSX (${buffer.length} bytes)`);
+  if (!ehPlanilha(buffer)) {
+    throw new Error(`Drive devolveu conteúdo que não é XLSX nem CSV (${buffer.length} bytes)`);
   }
   return buffer;
 }
@@ -139,17 +145,78 @@ export function interpretarCategoria(rotulo: string): Categoria | null {
 }
 
 /**
- * Lê a planilha mensal do PA. O formato é wide: uma linha por GTA, com 48
- * colunas de categoria. A coluna `taxonomia` traz apenas a espécie, então o
- * sexo vem do NOME da coluna, não do conteúdo dela.
+ * Divide uma linha do CSV da ADEPARA (";", aspas duplas). As aspas só
+ * aparecem em nome de fazenda e valor monetário, e até jun-nov/2026 nunca
+ * com ";" dentro — mas um dia vai, e o split ingênuo deslocaria as colunas
+ * de categoria sem erro nenhum.
+ */
+export function dividirLinhaCsv(linha: string): string[] {
+  if (!linha.includes('"')) return linha.split(";");
+  const campos: string[] = [];
+  let atual = "";
+  let entreAspas = false;
+  for (let i = 0; i < linha.length; i++) {
+    const c = linha[i]!;
+    if (entreAspas) {
+      if (c === '"' && linha[i + 1] === '"') {
+        atual += '"';
+        i++;
+      } else if (c === '"') entreAspas = false;
+      else atual += c;
+    } else if (c === '"') entreAspas = true;
+    else if (c === ";") {
+      campos.push(atual);
+      atual = "";
+    } else atual += c;
+  }
+  campos.push(atual);
+  return campos;
+}
+
+/**
+ * Percorre o CSV que a ADEPARA publica desde jun/2026 (antes era XLSX), com
+ * o mesmo formato de saída de `lerLinhas`. As colunas são as mesmas do XLSX.
+ * Linha com número de campos diferente do cabeçalho derruba a leitura: é
+ * aspas quebrando linha ou layout novo, e os dois gravariam número errado.
+ */
+async function* lerLinhasCsv(
+  caminho: string,
+): AsyncGenerator<{ valores: unknown[]; colunas: Record<string, number> }> {
+  const linhas = (await readFile(caminho, "utf8")).replace(/^\uFEFF/, "").split(/\r?\n/);
+  const cabecalho = dividirLinhaCsv(linhas[0] ?? "");
+  if (!cabecalho.includes("finalidade")) throw new Error("CSV do PA sem a coluna finalidade");
+  const colunas = mapearCabecalho(cabecalho);
+
+  for (let i = 1; i < linhas.length; i++) {
+    if (!linhas[i]) continue;
+    const valores = dividirLinhaCsv(linhas[i]!);
+    if (valores.length !== cabecalho.length) {
+      throw new Error(`CSV do PA: linha ${i + 1} tem ${valores.length} campos, cabeçalho tem ${cabecalho.length}`);
+    }
+    yield { valores, colunas };
+  }
+}
+
+/** Data de emissão em ISO: serial/Date no XLSX, "DD/MM/AAAA HH:MM:SS" no CSV. */
+function dataDeEmissao(bruto: unknown): string | null {
+  if (typeof bruto === "number" || bruto instanceof Date) return serialParaDataISO(bruto);
+  const m = typeof bruto === "string" ? bruto.match(/^(\d{2})\/(\d{2})\/(\d{4})/) : null;
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+}
+
+/**
+ * Lê a planilha mensal do PA (XLSX ou CSV, pela extensão). O formato é wide:
+ * uma linha por GTA, com 48 colunas de categoria. A coluna `taxonomia` traz
+ * apenas a espécie, então o sexo vem do NOME da coluna, não do conteúdo dela.
  */
 export async function parsearPa(caminho: string): Promise<RegistroGta[]> {
   const registros: RegistroGta[] = [];
   let categorias: Array<{ indice: number; categoria: Categoria }> | null = null;
+  const linhas = /\.csv$/i.test(caminho)
+    ? lerLinhasCsv(caminho)
+    : lerLinhas(caminho, { marcadorCabecalho: "finalidade" });
 
-  for await (const { valores, colunas } of lerLinhas(caminho, {
-    marcadorCabecalho: "finalidade",
-  })) {
+  for await (const { valores, colunas } of linhas) {
     if (!categorias) {
       categorias = Object.entries(colunas)
         .map(([rotulo, indice]) => {
@@ -163,15 +230,15 @@ export async function parsearPa(caminho: string): Promise<RegistroGta[]> {
     const taxonomia = textoCelula(valores[colunas["taxonomia"]!]);
     if (!finalidade || taxonomia !== "BOVINO") continue;
 
-    const bruto = valores[colunas["data_emissao"]!];
-    if (typeof bruto !== "number" && !(bruto instanceof Date)) continue;
+    const dataEmissao = dataDeEmissao(valores[colunas["data_emissao"]!]);
+    if (!dataEmissao) continue;
 
     const comum = {
       uf: "PA" as const,
       documentoTipo: "GTA",
       documentoNumero: textoCelula(valores[colunas["gta_numero"]!]),
       documentoSerie: "",
-      dataEmissao: serialParaDataISO(bruto),
+      dataEmissao,
       finalidade,
       municipioOrigem: textoCelula(valores[colunas["origem_cidade_nome"]!]) || null,
       municipioDestino: textoCelula(valores[colunas["destinatario_cidade_nome"]!]) || null,
@@ -191,6 +258,27 @@ export async function parsearPa(caminho: string): Promise<RegistroGta[]> {
   }
 
   return registros;
+}
+
+/**
+ * Mês que o arquivo publica: o que tem mais guias. Cada arquivo mensal da
+ * ADEPARA traz também as guias do dia 1º do mês seguinte (o de jun/2026 traz
+ * 13.551 cabeças de 01/07), que voltam iguais no arquivo daquele mês. Fazer
+ * rollup delas criaria o mês seguinte com ~4% do abate, e ele ficaria assim na
+ * planilha até a ADEPARA publicar o próximo arquivo. As guias ficam gravadas;
+ * só o rollup se restringe a este mês.
+ */
+export function mesDoArquivo(registros: RegistroGta[]): Janela | null {
+  const contagem = new Map<string, number>();
+  for (const r of registros) {
+    const mes = r.dataEmissao.slice(0, 7);
+    contagem.set(mes, (contagem.get(mes) ?? 0) + 1);
+  }
+  const mes = [...contagem].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (!mes) return null;
+  const [ano, m] = mes.split("-").map(Number) as [number, number];
+  const ultimoDia = new Date(Date.UTC(ano, m, 0)).getUTCDate();
+  return { inicio: `${mes}-01`, fim: `${mes}-${String(ultimoDia).padStart(2, "0")}` };
 }
 
 export interface ArquivoNovo {
@@ -220,13 +308,16 @@ export async function coletarPa(args: {
     // publica o 1º arquivo dele, lá por março.
     if (!pastaId) continue;
 
-    const itens = (await listarPasta(pastaId, args.apiKey)).filter((i) => /\.xlsx$/i.test(i.nome));
+    // XLSX até mai/2026, CSV a partir de jun/2026. Filtrar só XLSX deixou o
+    // PA "sem arquivos novos" por meses enquanto os CSVs se acumulavam.
+    const itens = (await listarPasta(pastaId, args.apiKey)).filter((i) => /\.(xlsx|csv)$/i.test(i.nome));
     for (const item of itens) {
       const conteudo = await baixarArquivoDrive(item.id);
       const hash = createHash("sha256").update(conteudo).digest("hex");
       if (args.hashesJaProcessados.has(hash)) continue;
 
-      const temporario = join(tmpdir(), `pa-${hash.slice(0, 12)}.xlsx`);
+      const extensao = /\.csv$/i.test(item.nome) ? "csv" : "xlsx";
+      const temporario = join(tmpdir(), `pa-${hash.slice(0, 12)}.${extensao}`);
       await writeFile(temporario, conteudo);
       novos.push({ arquivo: item, conteudo, hash, registros: await parsearPa(temporario) });
     }

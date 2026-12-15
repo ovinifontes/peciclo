@@ -297,15 +297,12 @@ describe("indicadoresDiarios", () => {
 });
 
 describe("ufsComDado", () => {
-  it("não lista UF escondida, mesmo que linhas dela cheguem", () => {
-    // Segunda barreira: a leitura do banco já filtra por UFS_VISIVEIS, mas se
-    // uma linha escapar (rollup antigo, script manual, teste), ela ainda assim
-    // não vira chip clicável nem coluna — a ordem canônica não a contém.
+  it("lista o PA depois de MT, MS e RO na ordem canônica", () => {
     const dias = agruparDias([
       ...dia("PA", "2026-08-10", 10, 10),
       ...dia("MT", "2026-08-10", 1, 1),
     ]);
-    expect(ufsComDado(dias)).toEqual(["MT"]);
+    expect(ufsComDado(dias)).toEqual(["MT", "PA"]);
   });
 
   it("devolve as UFs presentes na ordem canônica MT, MS, RO, sem repetir", () => {
